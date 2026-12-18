@@ -935,7 +935,7 @@ const plural = (n, a, b, c) => { n = Math.abs(n) % 100; const n1 = n % 10; retur
 // ---------- состояние ----------
 function defState() {
   return {
-    profile: { sex: 'm', age: 18, h: 176, w: 72, act: 1.55, goal: 'bulk', adj: 0 },
+    profile: { sex: 'm', age: 18, h: 176, w: 72, act: 1.55, goal: 'bulk', adj: 0, exp: 'new' },
     program: 'gym3', rot: {}, sessions: [], weights: [{ d: today(), w: 72 }],
     food: {}, water: {},
     set: { theme: 'auto', accent: 'orange', rest: { base: 120, iso: 75, heavy: 180, time: 60 }, sound: true },
@@ -992,11 +992,47 @@ function setStr(id, st) {
   return fmt(st.w, 2) + ' кг × ' + st.r;
 }
 function bestSet(id) { let b = null, bv = -1; exHistory(id).forEach(h => h.sets.forEach(st => { const v = score(id, st); if (v > bv) { bv = v; b = st; } })); return b; }
+// Стартовый вес: оценка максимума на 1 повтор от веса тела, пола, возраста и опыта, затем рабочий вес с запасом 2 повтора
+const STR = { // доля веса тела в 1ПМ (мужчины): новичок / 6–24 мес / 2+ года. dpe — вес одной гантели
+  squat: [0.9, 1.3, 1.7], bench: [0.7, 1.0, 1.3], deadlift: [1.1, 1.55, 2.0], rdl: [0.8, 1.15, 1.5], ohp: [0.45, 0.65, 0.85],
+  row: [0.6, 0.85, 1.1], curl: [0.3, 0.45, 0.6], skull: [0.25, 0.4, 0.55], latpull: [0.6, 0.85, 1.1],
+  incline: [0.22, 0.32, 0.42, 'dpe'], dbrow: [0.28, 0.42, 0.55, 'dpe'], lunge: [0.15, 0.25, 0.35, 'dpe'], calf: [0.25, 0.4, 0.55, 'dpe'],
+};
+const LOWER = { squat: 1, deadlift: 1, rdl: 1, lunge: 1, calf: 1 };
+const EXP = { new: 0, mid: 1, pro: 2 };
+function startWeight(id, reps) {
+  const t = STR[id]; if (!t) return 0;
+  const p = S.profile, bw = curWeight(), lv = EXP[p.exp] ?? 0;
+  let k = 1;
+  if (p.sex === 'f') k *= LOWER[id] ? 0.75 : 0.55;
+  if (p.age < 16) k *= 0.75; else if (p.age > 60) k *= 0.7; else if (p.age > 50) k *= 0.8; else if (p.age > 40) k *= 0.9;
+  if (p.goal === 'cut') k *= 0.95;
+  const bwEff = Math.min(bw, 1.2 * p.h - 100); // лишний вес не добавляет силы
+  const orm = t[lv] * bwEff * k;
+  const { hi } = parseRange(reps);
+  let w = orm / (1 + (hi + 2) / 30);
+  const ex = EX[id], dpe = t[3] === 'dpe';
+  const step = dpe ? 1 : ex.inc || 2.5;
+  w = Math.floor(w / step) * step;
+  const min = dpe ? 2 : ex.bar ? (id === 'curl' || id === 'skull' ? 10 : 20) : 10;
+  return Math.max(min, w);
+}
+function startText(id, reps) {
+  const w = startWeight(id, reps); if (!w) return '';
+  const dpe = STR[id][3] === 'dpe';
+  return `Твой стартовый вес: <b>${dpe ? 'гантели по ' : ''}${fmt(w, 2)} кг</b>. Рассчитан по твоему весу, росту, возрасту и опыту. Если последние 2 повтора идут легко, добавь вес, если ломается техника, сбрось.`;
+}
+const BWTIP = {
+  pullup: ['Если не можешь подтянуться: делай медленные опускания (прыгни вверх и опускайся 3–5 сек) или подтягивания с резинкой.', 'Подтягивайся без веса.', 'Добавь пояс с отягощением: начни с +5 кг.'],
+  dips: ['Если тяжело: опускания на брусьях (медленно вниз 3–5 сек) или с резинкой.', 'Отжимайся без веса.', 'Добавь пояс с отягощением: начни с +5 кг.'],
+};
 function suggest(id, reps) {
   const ex = EX[id], { hi } = parseRange(reps), hist = exHistory(id), last = hist[hist.length - 1];
   if (!last) {
     if (ex.kind === 'time') return { text: `Держи <b>${hi} сек</b>. Если легко — добавляй по 5–10 сек.` };
-    if (ex.bw) return { text: 'Сделай столько чистых повторов, сколько сможешь в диапазоне.' };
+    if (ex.bw) return { text: BWTIP[id] ? BWTIP[id][EXP[S.profile.exp] ?? 0] : 'Сделай столько чистых повторов, сколько сможешь в диапазоне.' };
+    const sw = startWeight(id, reps);
+    if (sw) return { w: sw, text: startText(id, reps) };
     return { text: 'Первый раз: подбери вес, с которым последние 1–2 повтора даются тяжело, но технично.' };
   }
   const sets = last.sets, top = Math.max(...sets.map(s => s.w || 0)), allHit = sets.every(s => s.r >= hi);
@@ -1226,6 +1262,7 @@ function exSheet(id) {
     const last = hist[hist.length - 1];
     histH = `<div class="card glass"><h4>Твой прогресс</h4><p class="small muted" style="margin:4px 0 8px">Лучший подход: <b style="color:var(--text)">${setStr(id, bestSet(id))}</b><br>Последний раз (${dLabel(last.date)}): ${last.sets.map(s => setStr(id, s)).join(', ')}</p>${pts.length > 1 ? lineChart(pts, 'var(--green)') : ''}<p class="xs muted">${ex.kind === 'time' ? 'График — секунды' : 'График — расчётный максимум на 1 повтор'}</p></div>`;
   }
+  if (!hist.length && STR[id]) histH = `<div class="card glass"><h4>⚖️ Твой стартовый вес</h4><p class="small muted" style="margin-top:6px">${STR[id][3] === 'dpe' ? 'Гантели по ' : ''}<b style="color:var(--text)">${fmt(startWeight(id, '8–10'), 2)} кг</b> на 8–10 повторов. Рассчитан по твоему профилю (вес, рост, возраст, пол, стаж, цель). Поменять данные можно в профиле.</p></div>`;
   const [, yt] = MEDIA[id] || [];
   const w = sheet(ex.n, `${yt ? `<div class="vid" data-act="yt" data-v="${yt}"><img src="https://i.ytimg.com/vi/${yt}/hqdefault.jpg" alt="" onerror="this.remove()"><div class="vplay">${ICON.play}</div><div class="badge">▶ Видео с тренером</div></div>` : ''}
    <div class="photo"><img src="${img(id, 0)}" alt="Старт" onerror="this.closest('.photo').remove()"><img class="f2" src="${img(id, 1)}" alt="Финиш" onerror="this.remove()"><div class="badge">Фото · старт → финиш</div></div>
@@ -1253,6 +1290,7 @@ function settingsSheet() {
    <div class="card glass list">${sel('Пол', 'sex', p.sex, [['m', 'Мужской'], ['f', 'Женский']])}${fld('Возраст', 'age', p.age)}${fld('Рост, см', 'h', p.h)}${fld('Вес, кг', 'w', fmt(curWeight(), 1).replace(',', '.'))}
    ${sel('Активность', 'act', p.act, [[1.375, '1–3 тренировки'], [1.55, '3–5 тренировок'], [1.725, 'Тяжёлый труд + спорт']])}
    ${sel('Цель', 'goal', p.goal, [['bulk', 'Набор массы'], ['cut', 'Сушка'], ['maint', 'Поддержание']])}
+   ${sel('Стаж в зале', 'exp', p.exp || 'new', [['new', 'Меньше 6 месяцев'], ['mid', '6 мес – 2 года'], ['pro', 'Больше 2 лет']])}
    ${p.adj ? `<div class="field"><label>Поправка коуча</label><span class="muted">${p.adj > 0 ? '+' : ''}${p.adj} ккал</span><button class="link small" data-act="adj-reset">сброс</button></div>` : ''}</div>
    <div class="section-h"><h3>Тренировки</h3></div>
    <div class="card glass list">${sel('Программа', 'program', S.program, Object.entries(PROGRAMS).map(([k, v]) => [k, v.n]), 'st')}
@@ -1507,7 +1545,7 @@ const ON = {
 const ONCHANGE = {
   pf: el => {
     const k = el.dataset.k, v = el.value;
-    if (k === 'sex' || k === 'goal') S.profile[k] = v;
+    if (k === 'sex' || k === 'goal' || k === 'exp') S.profile[k] = v;
     else if (k === 'w') { const n = parseFloat(v.replace(',', '.')); if (n > 25 && n < 300) { const d = today(), x = S.weights.find(z => z.d === d); if (x) x.w = n; else S.weights.push({ d, w: n }); S.weights.sort((a, b) => (a.d < b.d ? -1 : 1)); S.profile.w = n; } }
     else { const n = parseFloat(v.replace(',', '.')); if (n > 0) S.profile[k] = n; }
     save();
