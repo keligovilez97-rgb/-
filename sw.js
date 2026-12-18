@@ -1,4 +1,4 @@
-const C = 'forma-v4', M = 'forma-media-v1';
+const C = 'forma-v5', M = 'forma-media-v1';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C && x !== M).map(x => caches.delete(x))))); self.clients.claim(); });

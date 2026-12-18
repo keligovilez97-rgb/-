@@ -271,6 +271,11 @@ summary{cursor:pointer}
 @keyframes xf{0%,38%{opacity:0}50%,88%{opacity:1}100%{opacity:0}}
 @media (prefers-reduced-motion:reduce){.photo .f2{animation:none;opacity:0}}
 
+/* быстродействие: размытие только у панелей, фон не анимируется */
+.bg i{filter:none;animation:none}
+.card.glass,.ex-card.glass,.li.glass{-webkit-backdrop-filter:none;backdrop-filter:none}
+#app>.card,#app>.ex-card{content-visibility:auto;contain-intrinsic-size:auto 300px}
+.fade-in{animation-duration:.3s}
 </style>
 </head>
 <body>
@@ -1533,7 +1538,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const f = ACT[el.dataset.act]; if (f) { e.preventDefault(); f(el, e); }
 });
-$$('.tabbar button').forEach(b => (b.onclick = () => { if (TAB === b.dataset.tab) return scrollTo({ top: 0, behavior: 'smooth' }); TAB = b.dataset.tab; scrollTo(0, 0); render(); }));
+$$('.tabbar button').forEach(b => (b.onclick = () => { if (TAB === b.dataset.tab) return scrollTo({ top: 0, behavior: 'smooth' }); TAB = b.dataset.tab; $$('.tabbar button').forEach(x => x.classList.toggle('on', x === b)); moveLens(); requestAnimationFrame(() => { scrollTo(0, 0); render(); }); }));
 
 const ON = {
   w: el => { const i = +el.dataset.ei, j = +el.dataset.si; S.active.ex[i].sets[j].w = el.value.replace(',', '.'); save(); if (j === 0) { const p = $(`[data-plates="${i}"]`); if (p) p.innerHTML = plates(S.active.ex[i].sets[0].w); } },
